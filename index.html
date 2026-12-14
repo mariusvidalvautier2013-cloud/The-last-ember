@@ -8,6 +8,7 @@
 html,body{margin:0;height:100%;background:#05050c;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
 canvas{display:block;width:100%;height:100%}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -78,7 +79,7 @@ function resize() {
 }
 
 const SK = 'ember_save5';
-const DEFS = () => ({ coins: 0, unl: [1, 0, 0, 0, 0], stars: {}, hard: {}, perm: {}, base: {}, skin: 0, skins: [0], daily: { last: '', streak: 0 }, ach: {}, st: { kills: 0, coins: 0, wins: 0, bosses: 0, deaths: 0, combo: 0 }, set: { snd: true, vib: true, shake: true, left: false, ctrl: 'stick', diff: 1 } });
+const DEFS = () => ({ coins: 0, unl: [1, 0, 0, 0, 0], stars: {}, hard: {}, perm: {}, base: {}, skin: 0, skins: [0], daily: { last: '', streak: 0 }, ach: {}, st: { kills: 0, coins: 0, wins: 0, bosses: 0, deaths: 0, combo: 0 }, set: { snd: true, vib: true, shake: true, left: false, ctrl: 'stick', diff: 1, name: '' }, admin: false });
 let S = DEFS();
 try {
   const j = JSON.parse(localStorage.getItem(SK) || 'null'), o = JSON.parse(localStorage.getItem('ember_save4') || 'null');
@@ -90,7 +91,8 @@ try {
     S.set.ctrl = localStorage.getItem('ember_ctrl') || 'stick';
   }
 } catch (e) {}
-{ const D = DEFS(); for (const k of ['stars', 'hard', 'perm', 'base', 'ach', 'st', 'set', 'daily']) S[k] = Object.assign({}, D[k], S[k]); S.unl = (S.unl || D.unl).concat(D.unl).slice(0, 5); S.skins = S.skins || [0]; }
+function normS() { const D = DEFS(); for (const k of ['stars', 'hard', 'perm', 'base', 'ach', 'st', 'set', 'daily']) S[k] = Object.assign({}, D[k], S[k]); S.unl = (S.unl || D.unl).concat(D.unl).slice(0, 5); S.skins = S.skins || [0]; }
+normS();
 function save() { try { localStorage.setItem(SK, JSON.stringify(S)); } catch (e) {} }
 const pm = k => S.perm[k] || 0, bl = k => S.base[k] || 0;
 const dstr = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
@@ -249,18 +251,20 @@ const ACH = [
 const PK = { fuel: { ic: '🔥', col: '255,150,40' }, freeze: { ic: '❄️', col: '150,210,255' }, bomb: { ic: '💣', col: '255,90,60' }, magnet: { ic: '🧲', col: '200,120,255' } };
 
 let state = 'home', lvl = 1, total = 0, spawned = 0, killed = 0, coinsRun = 0, ms = [false, false], surgeT = 0, bossRef = null, bossName = '';
-let fuel = 100, carried = 0, player = null, shadows = [], woods = [], parts = [], proj = [], orbs = [], floats = [], pks = [], rings = [], amb = [];
+let fuel = 100, player = null, shadows = [], woods = [], parts = [], proj = [], orbs = [], floats = [], pks = [], rings = [], amb = [];
 let spawnT = 0, turretT = 0, turretAng = -1.57, up = {}, choices = [], joy = null, shake = 0, msg = '', msg2 = '', msgT = 0, arrowPtr = {}, overT = 0, result = { stars: 1, bonus: 0 };
 let combo = 0, comboT = 0, bestCombo = 0, nova = 0, freezeT = 0, magnetT = 0, evT = 0, evKind = '', evNext = 20, achT = 0, killsRun = 0, briefL = 1;
 let toast = { s: '', t: 0 }, tab = 'perm', scrollY = 0, scrollMax = 0, drag = null, resetArm = -9;
 
-const diff = () => DIFFS[S.set.diff];
+const net = { on: false, host: false, mode: '', peer: null, conn: null, conns: {}, code: '', status: '', roster: [], id: 0, w: 0, l: 1, d: 1 };
+let others = [];
+const diff = () => DIFFS[net.on ? net.d : S.set.diff];
 const isBoss = L => L % 5 === 0;
 const eLvl = () => lvl + curW * 40;
 const key = (w, L) => w + '-' + L;
 const wOpen = w => w === 0 || S.unl[w] >= 1;
 const say = s => { toast.s = s; toast.t = 2.6; };
-const totalFor = (w, L) => Math.round((14 + L * 3 + w * 20) * DIFFS[S.set.diff].cnt);
+const totalFor = (w, L) => Math.round((14 + L * 3 + w * 20) * DIFFS[net.on ? net.d : S.set.diff].cnt * (net.on ? 1 + 0.6 * others.length : 1));
 const wProg = w => { let d = 0, s = 0; for (let i = 1; i <= MAXL; i++) { const v = S.stars[key(w, i)]; if (v) { d++; s += v; } } return { d, s }; };
 
 const Lh = () => S.set.left;
@@ -279,13 +283,14 @@ const dashFull = () => 2.6 * Math.pow(0.8, up.dash) * Math.pow(0.92, pm('dash'))
 function structPos(k, i) { const p = k === 'torch' ? SP.torch[i] : SP[k]; return { x: CX + p[0], y: CY + p[1] }; }
 
 function burst(x, y, col, n, sp) {
+  if (net.on && net.host) evq.push([0, rd(ux(x)), rd(uy(y)), col, n, sp]);
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 7, v = (0.3 + Math.random()) * sp;
     parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + Math.random() * 0.4, max: 0.9, col, s: 2 + Math.random() * 2 });
   }
 }
 function spark(x, y) { parts.push({ x: x + (Math.random() - .5) * 14, y, vx: (Math.random() - .5) * 25, vy: -30 - Math.random() * 50, life: 0.7 + Math.random() * 0.6, max: 1.2, col: Math.random() < .5 ? '#ffb347' : '#ff7a1a', s: 1.5 + Math.random() * 1.5 }); }
-const floatT = (x, y, s, col) => floats.push({ x, y, s, col, life: 1 });
+const floatT = (x, y, s, col) => { if (net.on && net.host) evq.push([1, rd(ux(x)), rd(uy(y)), s, col]); floats.push({ x, y, s, col, life: 1 }); };
 
 function makeAmb() { const a = []; for (let i = 0; i < 38; i++) a.push({ x: Math.random() * W, y: Math.random() * H, s: 1 + Math.random() * 1.5, ph: Math.random() * 6 }); return a; }
 function updateAmb(dt) {
@@ -304,8 +309,9 @@ function startLevel(w, L) {
   curW = w; lvl = L; buildBg();
   total = totalFor(w, L); spawned = 0; killed = 0; coinsRun = 0; killsRun = 0; ms = [false, false]; surgeT = 0; bossRef = null; bossName = '';
   spawnT = 1.2; turretT = 0.5; combo = 0; comboT = 0; bestCombo = 0; nova = 0; freezeT = 0; magnetT = 0; evT = 0; evKind = ''; evNext = 16 + Math.random() * 8;
-  fuel = 100; carried = 0;
-  player = { x: CX, y: CY + 140, fx: 1, fy: 0, dashT: 0, dashCD: 0, moving: false };
+  fuel = 100; evq = []; snapT = 0; netT = 0; lastMsgT = 0;
+  player = { x: CX, y: CY + 140, fx: 1, fy: 0, dashT: 0, dashCD: 0, moving: false, c: 0, id: net.id };
+  others.forEach((o, i) => { o.x = o.tx = CX + (i % 2 ? 1 : -1) * 40 * (1 + (i >> 1)); o.y = o.ty = CY + 140; o.c = 0; o.dashT = 0; });
   shadows = []; woods = []; parts = []; proj = []; orbs = []; floats = []; pks = []; rings = []; arrowPtr = {}; joy = null; amb = makeAmb();
   up = { light: 0, fire: 0, speed: 0, wood: 0, shield: 0, dash: 0 };
   state = 'play';
@@ -318,7 +324,7 @@ function resume() { state = 'play'; surgeT = 6; msg = 'VAGUE !'; msg2 = 'Les omb
 function mkShadow(type, x, y, extra, elite) {
   const m = MON[type], D = diff();
   const hv = (1 + lvl * 0.03 + curW * 0.8) * D.hp, sv = (1 + lvl * 0.012 + curW * 0.15) * D.sp;
-  const s = { type, x, y, hp: m.hp * hv, sp: m.sp * sv, r: m.r, extra: !!extra, elite: !!elite, cd: 0, ph: Math.random() * 6, shoot: 1.5 + Math.random() * 2, sum: 6, vis: true };
+  const s = { id: ++sid, type, x, y, hp: m.hp * hv, sp: m.sp * sv, r: m.r, extra: !!extra, elite: !!elite, cd: 0, ph: Math.random() * 6, shoot: 1.5 + Math.random() * 2, sum: 6, vis: true };
   if (type === 'boss') s.hp = (16 + lvl * 1.2) * D.hp * (1 + curW * 0.5);
   if (elite) { s.hp *= 2.5; s.r *= 1.15; }
   s.max = s.hp; shadows.push(s); return s;
@@ -366,18 +372,20 @@ function blast(x, y, r, dmg) {
   for (const s of shadows) { const d = Math.hypot(s.x - x, s.y - y); if (d < r + s.r) { s.hp -= dmg; const a = Math.atan2(s.y - y, s.x - x); s.x += Math.cos(a) * 28; s.y += Math.sin(a) * 28; } }
   orbs = orbs.filter(o => Math.hypot(o.x - x, o.y - y) > r);
   rings.push({ x, y, r: 0, max: r, life: 0.45 }); shake = 8;
+  if (net.on && net.host) evq.push([2, rd(ux(x)), rd(uy(y)), rd(r / U())]);
 }
-function doNova() { if (state !== 'play' || nova < 100) return; nova = 0; blast(player.x, player.y, 200, 3.5); sfx.nova(); vib(40); }
+function useNova(p) { if (state !== 'play' || nova < 100 || !p) return; nova = 0; blast(p.x, p.y, 200, 3.5); sfx.nova(); vib(40); }
+function doNova() { if (net.on && !net.host) { if (nova >= 100 && net.conn) { try { net.conn.send({ t: 'nova' }); } catch (e) {} } return; } useNova(player); }
 function doDash() {
   if (state !== 'play' || player.dashCD > 0 || player.dashT > 0) return;
   const d = Math.hypot(player.fx, player.fy) || 1;
   player.fx /= d; player.fy /= d; player.dashT = 0.18; player.dashCD = dashFull(); sfx.dash();
 }
-function takePk(p) {
+function takePk(p, who) {
   sfx.power(); burst(p.x, p.y, '#ffffff', 10, 90);
   if (p.k === 'fuel') { fuel = Math.min(100, fuel + 18); floatT(p.x, p.y, '+Feu', '#ff9a2e'); }
   else if (p.k === 'freeze') { freezeT = 4; floatT(p.x, p.y, 'Gel !', '#9fd0ff'); }
-  else if (p.k === 'bomb') { blast(player.x, player.y, 170, 3); floatT(p.x, p.y, 'Boum !', '#ff7a5a'); }
+  else if (p.k === 'bomb') { blast(who.x, who.y, 170, 3); floatT(p.x, p.y, 'Boum !', '#ff7a5a'); }
   else { magnetT = 8; floatT(p.x, p.y, 'Aimant', '#c78bff'); }
 }
 function arrowVec() { let sx = 0, sy = 0; for (const k in arrowPtr) { sx += arrowPtr[k].vx; sy += arrowPtr[k].vy; } return { x: clamp(sx, -1, 1), y: clamp(sy, -1, 1) }; }
@@ -387,29 +395,9 @@ function padUpdate(x, y, id) {
   arrowPtr[id] = { vx: Math.abs(dx) > 24 ? Math.sign(dx) : 0, vy: Math.abs(dy) > 24 ? Math.sign(dy) : 0 };
 }
 
-function update(dt) {
-  t += dt;
-  if (msgT > 0) msgT -= dt;
-  if (toast.t > 0) toast.t -= dt;
-  shake = Math.max(0, shake - dt * 20);
-  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; if (p.life <= 0) parts.splice(i, 1); }
-  for (let i = floats.length - 1; i >= 0; i--) { floats[i].y -= 28 * dt; if ((floats[i].life -= dt) <= 0) floats.splice(i, 1); }
-  for (let i = rings.length - 1; i >= 0; i--) { const g = rings[i]; g.life -= dt; g.r = g.max * (1 - g.life / 0.45); if (g.life <= 0) rings.splice(i, 1); }
-  if (state === 'home') { if (Math.random() < dt * 22) spark(CX, H * 0.36); return; }
-  if (!['play', 'pick', 'pause', 'win', 'over'].includes(state)) return;
-  if (state !== 'pause') updateAmb(dt);
-  if (state === 'play' || state === 'pick') { if (Math.random() < dt * 25) spark(CX, CY); }
-  if (state !== 'play') return;
-
-  crackleT -= dt;
-  if (crackleT <= 0) { noise(0.05, 0.02 + 0.05 * (fuel / 100), 1800 + Math.random() * 2500, 'highpass'); crackleT = 0.08 + Math.random() * 0.3; }
-  if (evT > 0) { if ((evT -= dt) <= 0) evKind = ''; }
-  else if ((evNext -= dt) <= 0) { evKind = WORLDS[curW].ev; evT = 9; evNext = 26 + Math.random() * 12; msg = EVENTS[evKind].n; msg2 = EVENTS[evKind].d; msgT = 2.5; sfx.night(); }
-  if (comboT > 0 && (comboT -= dt) <= 0) combo = 0;
-  if (freezeT > 0) freezeT -= dt;
-  if (magnetT > 0) magnetT -= dt;
-  if ((achT -= dt) <= 0) { achT = 2; checkAch(); }
-
+const PL = () => net.on && net.host ? [player, ...others] : [player];
+const lightOf = p => p === player ? playerLight() : p.lr;
+function movePlayer(dt) {
   const spd = 150 * (1 + 0.15 * up.speed) * (1 + 0.05 * pm('speed'));
   let dx = 0, dy = 0;
   const av = arrowVec();
@@ -424,34 +412,66 @@ function update(dt) {
     parts.push({ x: player.x, y: player.y, vx: 0, vy: 0, life: 0.3, max: 0.3, col: '#cfe6ff', s: 5 });
   } else { player.x += dx * spd * dt; player.y += dy * spd * dt; }
   player.x = clamp(player.x, 12, W - 12); player.y = clamp(player.y, 14, H - 14);
+}
+function update(dt) {
+  t += dt;
+  if (msgT > 0) msgT -= dt;
+  if (toast.t > 0) toast.t -= dt;
+  shake = Math.max(0, shake - dt * 20);
+  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; if (p.life <= 0) parts.splice(i, 1); }
+  for (let i = floats.length - 1; i >= 0; i--) { floats[i].y -= 28 * dt; if ((floats[i].life -= dt) <= 0) floats.splice(i, 1); }
+  for (let i = rings.length - 1; i >= 0; i--) { const g = rings[i]; g.life -= dt; g.r = g.max * (1 - g.life / 0.45); if (g.life <= 0) rings.splice(i, 1); }
+  if (state === 'home') { if (Math.random() < dt * 22) spark(CX, H * 0.36); return; }
+  if (!['play', 'pick', 'pause', 'win', 'over'].includes(state)) return;
+  if (state !== 'pause') updateAmb(dt);
+  if (state === 'play' || state === 'pick') { if (Math.random() < dt * 25) spark(CX, CY); }
+  if (state !== 'play') return;
+  if (net.on && !net.host) return clientTick(dt);
+  simTick(dt);
+  if (net.on) netHostTick(dt);
+}
+function simTick(dt) {
+  crackleT -= dt;
+  if (crackleT <= 0) { noise(0.05, 0.02 + 0.05 * (fuel / 100), 1800 + Math.random() * 2500, 'highpass'); crackleT = 0.08 + Math.random() * 0.3; }
+  if (evT > 0) { if ((evT -= dt) <= 0) evKind = ''; }
+  else if ((evNext -= dt) <= 0) { evKind = WORLDS[curW].ev; evT = 9; evNext = 26 + Math.random() * 12; msg = EVENTS[evKind].n; msg2 = EVENTS[evKind].d; msgT = 2.5; sfx.night(); }
+  if (comboT > 0 && (comboT -= dt) <= 0) combo = 0;
+  if (freezeT > 0) freezeT -= dt;
+  if (magnetT > 0) magnetT -= dt;
+  if (!net.on && (achT -= dt) <= 0) { achT = 2; checkAch(); }
+  movePlayer(dt);
+  if (cheat('inf')) { player.dashCD = 0; nova = 100; }
+  const ps = PL();
 
   fuel -= dt * (1.5 + lvl * 0.04 + curW * 0.3) * diff().fire * (1 - 0.25 * up.fire) * (1 - 0.06 * pm('fuel')) * (evKind === 'blizzard' ? 1.8 : 1);
   const pl0 = bl('pile'); if (pl0 > 0) fuel += dt * [0.5, 0.9, 1.3][pl0 - 1];
-  const tt = bl('totem'); if (tt > 0) { const p = structPos('totem'); if (Math.hypot(p.x - player.x, p.y - player.y) < 70) fuel += dt * [1.2, 2.4][tt - 1]; }
-  if (fuel > 100) fuel = 100;
+  const tt = bl('totem'); if (tt > 0) { const tp = structPos('totem'); if (ps.some(p => Math.hypot(tp.x - p.x, tp.y - p.y) < 70)) fuel += dt * [1.2, 2.4][tt - 1]; }
+  if (fuel > 100 || cheat('god')) fuel = 100;
   if (fuel <= 0) return gameOver();
 
   if (Math.random() < dt * (evKind === 'flies' ? 2.4 : 0.8)) spawnWood();
   for (let i = woods.length - 1; i >= 0; i--) {
     const w = woods[i];
-    if (magnetT > 0) { const d = Math.hypot(player.x - w.x, player.y - w.y) || 1; w.x += (player.x - w.x) / d * 220 * dt; w.y += (player.y - w.y) / d * 220 * dt; }
-    if (Math.hypot(w.x - player.x, w.y - player.y) < 22) { woods.splice(i, 1); carried++; sfx.pickup(); }
+    if (magnetT > 0) { let q = ps[0], bd = 1e9; for (const p of ps) { const d = Math.hypot(p.x - w.x, p.y - w.y); if (d < bd) { bd = d; q = p; } } const d = bd || 1; w.x += (q.x - w.x) / d * 220 * dt; w.y += (q.y - w.y) / d * 220 * dt; }
+    for (const p of ps) if (Math.hypot(w.x - p.x, w.y - p.y) < 22) { woods.splice(i, 1); p.c++; sfx.pickup(); break; }
   }
-  if (carried > 0 && Math.hypot(player.x - CX, player.y - CY) < 40) {
-    fuel = Math.min(100, fuel + carried * 9 * (1 + 0.4 * up.wood) * (1 + 0.1 * pm('wood')));
-    burst(CX, CY, '#ffd36b', 8 + carried * 3, 90); carried = 0; sfx.deposit();
+  for (const p of ps) {
+    if (p.c > 0 && Math.hypot(p.x - CX, p.y - CY) < 40) {
+      fuel = Math.min(100, fuel + p.c * 9 * (1 + 0.4 * up.wood) * (1 + 0.1 * pm('wood')));
+      burst(CX, CY, '#ffd36b', 8 + p.c * 3, 90); p.c = 0; sfx.deposit();
+    }
   }
   for (let i = pks.length - 1; i >= 0; i--) {
-    const p = pks[i];
-    if ((p.life -= dt) <= 0) pks.splice(i, 1);
-    else if (Math.hypot(p.x - player.x, p.y - player.y) < 26) { takePk(p); pks.splice(i, 1); }
+    const k = pks[i];
+    if ((k.life -= dt) <= 0) { pks.splice(i, 1); continue; }
+    for (const p of ps) if (Math.hypot(k.x - p.x, k.y - p.y) < 26) { takePk(k, p); pks.splice(i, 1); break; }
   }
 
   spawnT -= dt * (surgeT > 0 ? 2.5 : 1);
   if (surgeT > 0) surgeT -= dt;
   if (spawned < total && spawnT <= 0) { spawnNext(); spawned++; spawnT = Math.max(0.45, 1.8 - lvl * 0.03); }
 
-  const pl = playerLight(), fl = fireLight(), nT = bl('torch'), lightDmg = 1.3 * (1 + 0.1 * pm('dmg'));
+  const fl = fireLight(), nT = bl('torch'), lightDmg = 1.3 * (1 + 0.1 * pm('dmg'));
   const tl = bl('turret');
   if (tl > 0) {
     turretT -= dt;
@@ -474,18 +494,24 @@ function update(dt) {
   }
   for (let i = orbs.length - 1; i >= 0; i--) {
     const o = orbs[i]; o.x += o.vx * dt; o.y += o.vy * dt; o.life -= dt;
-    const dFo = Math.hypot(o.x - CX, o.y - CY), dPo = Math.hypot(o.x - player.x, o.y - player.y);
+    const dFo = Math.hypot(o.x - CX, o.y - CY);
     if (dFo < 16) { fuel -= 5 * diff().fire * (1 - 0.3 * up.shield); sfx.hurt(); burst(CX, CY, '#6bd0ff', 8, 80); orbs.splice(i, 1); }
-    else if (dPo < (player.dashT > 0 ? 28 : 18)) { burst(o.x, o.y, '#6bd0ff', 8, 80); orbs.splice(i, 1); }
+    else if (ps.some(p => Math.hypot(o.x - p.x, o.y - p.y) < (p.dashT > 0 ? 28 : 18))) { burst(o.x, o.y, '#6bd0ff', 8, 80); orbs.splice(i, 1); }
     else if (o.life <= 0) orbs.splice(i, 1);
   }
 
   for (let i = shadows.length - 1; i >= 0; i--) {
     const s = shadows[i];
     if (s.cd > 0) s.cd -= dt;
-    const dF = Math.hypot(CX - s.x, CY - s.y), dP = Math.hypot(player.x - s.x, player.y - s.y);
-    let sp0 = s.sp * (evKind === 'sand' ? 1.3 : 1), lit = dP < pl || dF < fl;
-    if (dP < pl) { s.hp -= dt * lightDmg; sp0 *= 0.35; }
+    if (cheat('one')) s.hp = 0;
+    const dF = Math.hypot(CX - s.x, CY - s.y);
+    let sp0 = s.sp * (evKind === 'sand' ? 1.3 : 1), lit = dF < fl, slowed = false, nearP = ps[0], nd = 1e9;
+    for (const p of ps) {
+      const d = Math.hypot(p.x - s.x, p.y - s.y);
+      if (d < lightOf(p)) { s.hp -= dt * lightDmg; slowed = true; lit = true; }
+      if (d < nd) { nd = d; nearP = p; }
+    }
+    if (slowed) sp0 *= 0.35;
     if (dF < fl) { s.hp -= dt * 0.35; sp0 *= 0.7; }
     for (let k = 0; k < nT; k++) { const tp = structPos('torch', k); if (Math.hypot(tp.x - s.x, tp.y - s.y) < 78) { s.hp -= dt * 0.55; sp0 *= 0.75; lit = true; } }
     if (freezeT > 0) sp0 = 0;
@@ -511,12 +537,16 @@ function update(dt) {
       shake = heavy ? 12 : 6; sfx.hitfire(); vib(30); burst(CX, CY, '#ff5a3b', 14, 120);
       combo = 0; resolveS(s); shadows.splice(i, 1); continue;
     }
-    if (dP < s.r + 9) {
-      if (player.dashT > 0) { if (heavy) s.hp -= dt * 10; else { die(s); shadows.splice(i, 1); } continue; }
+    if (nd < s.r + 9) {
+      const p = nearP;
+      if (p.dashT > 0) { if (heavy) s.hp -= dt * 10; else { die(s); shadows.splice(i, 1); } continue; }
       if (heavy) {
-        if (s.cd <= 0) { carried = 0; shake = 8; sfx.hurt(); s.cd = 1; const a = Math.atan2(player.y - s.y, player.x - s.x); player.x += Math.cos(a) * 60; player.y += Math.sin(a) * 60; }
+        if (s.cd <= 0) {
+          p.c = 0; shake = 8; sfx.hurt(); s.cd = 1;
+          if (p === player) { const a = Math.atan2(p.y - s.y, p.x - s.x); p.x += Math.cos(a) * 60; p.y += Math.sin(a) * 60; }
+        }
       } else {
-        if (carried > 0) { carried = 0; shake = 4; sfx.hurt(); vib(15); }
+        if (p.c > 0) { p.c = 0; shake = 4; sfx.hurt(); vib(15); }
         burst(s.x, s.y, MON[s.type].fx, 6, 80); resolveS(s); shadows.splice(i, 1);
       }
     }
@@ -525,10 +555,12 @@ function update(dt) {
   const prog = total ? killed / total : 0;
   for (let m = 0; m < 2; m++) {
     if (!ms[m] && prog >= (m + 1) / 3) {
-      ms[m] = true; state = 'pick'; arrowPtr = {}; joy = null;
-      choices = UPGRADES.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+      ms[m] = true;
       if (!diff().hc) fuel = Math.min(100, fuel + 10);
-      sfx.win(); return;
+      sfx.win();
+      if (net.on) { const u = UPGRADES[Math.floor(Math.random() * UPGRADES.length)]; up[u.id]++; say('Bonus d\'équipe : ' + u.name); resume(); return; }
+      state = 'pick'; arrowPtr = {}; joy = null; choices = UPGRADES.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+      return;
     }
   }
   if (spawned >= total && shadows.length === 0) winLevel();
@@ -545,11 +577,11 @@ function winLevel() {
   if (lvl === MAXL && curW < 4 && S.unl[curW + 1] < 1) { S.unl[curW + 1] = 1; msgW = WORLDS[curW + 1].n; }
   checkAch(); save();
   result = { stars: st, bonus, newWorld: msgW };
-  state = 'win'; overT = t; arrowPtr = {}; joy = null; sfx.victory(); vib([60, 40, 60]);
+  state = 'win'; overT = t; arrowPtr = {}; joy = null; sfx.victory(); vib([60, 40, 60]); mpEnd(true);
 }
 function gameOver() {
-  if (diff().hc) { S.coins = Math.max(0, S.coins - coinsRun); result = { lost: coinsRun }; coinsRun = 0; } else result = { lost: 0 };
-  S.st.deaths++; state = 'over'; overT = t; arrowPtr = {}; joy = null; save(); sfx.over(); vib(200);
+  if (diff().hc && !net.on) { S.coins = Math.max(0, S.coins - coinsRun); result = { lost: coinsRun, stars: 0, bonus: 0 }; coinsRun = 0; } else result = { lost: 0, stars: 0, bonus: 0 };
+  S.st.deaths++; state = 'over'; overT = t; arrowPtr = {}; joy = null; save(); sfx.over(); vib(200); mpEnd(false);
 }
 function cut(x, y, r, a) {
   const g = dctx.createRadialGradient(x, y, 0, x, y, r);
@@ -745,9 +777,10 @@ function drawHUD() {
   ctx.fillStyle = '#1b1d2e'; rr(22, 44, 140, 12, 6); ctx.fill();
   const fw = 140 * Math.max(0, fuel) / 100;
   if (fw > 2) { const g = ctx.createLinearGradient(22, 0, 162, 0); g.addColorStop(0, fuel < 25 ? '#ff3b3b' : '#ff7a1a'); g.addColorStop(1, fuel < 25 ? '#ff7b5b' : '#ffd36b'); ctx.fillStyle = g; rr(22, 44, fw, 12, 6); ctx.fill(); }
-  txt('🪵 ' + carried, 22, 76, 14, '#e0b27a', 'left'); txt('🪙 ' + coinsRun, 100, 76, 14, '#ffd36b', 'left');
+  txt('🪵 ' + player.c, 22, 76, 14, '#e0b27a', 'left'); txt('🪙 ' + coinsRun, 100, 76, 14, '#ffd36b', 'left');
   txt(muted ? '🔇' : '🔊', W - 26, 34, 22, '#fff');
-  if (state === 'play') { const p = pauseC(); txt('⏸️', p.x, p.y + 7, 20, '#fff'); }
+  if (state === 'play') { const p = pauseC(); txt(net.on ? '✖' : '⏸️', p.x, p.y + 7, 20, '#fff'); }
+  if (net.on) txt('👥 ' + (others.length + 1), 100, 34, 14, '#9fd0ff', 'left');
   const prog = total ? clamp(killed / total, 0, 1) : 0, bx = 14, bw = W - 28, by = 100;
   txt('RAID', bx, by - 4, 11, surgeT > 0 ? '#ff6b6b' : '#c9c4e8', 'left');
   txt(killed + ' / ' + total, W - 14 - (isBoss(lvl) ? 22 : 0), by - 4, 11, '#c9c4e8', 'right');
@@ -797,11 +830,16 @@ function drawGame() {
   for (const s of shadows) if (s.vis) drawMon(s);
   drawFire(CX, CY, fuel);
   const hp = drawHero(player.x, player.y, player.fx, player.moving, player.dashT > 0);
-  if (carried > 0) { ctx.fillStyle = '#b07a3e'; for (let i = 0; i < Math.min(carried, 6); i++) ctx.fillRect(player.x - 12 + i * 4, player.y - 28, 3, 8); }
+  if (player.c > 0) { ctx.fillStyle = '#b07a3e'; for (let i = 0; i < Math.min(player.c, 6); i++) ctx.fillRect(player.x - 12 + i * 4, player.y - 28, 3, 8); }
+  for (const o of others) {
+    const r = rosterOf(o.id); drawHero(o.x, o.y, o.fx, o.moving, o.dashT > 0, r.sk); txt(r.n, o.x, o.y - 26, 11, '#cfe6ff');
+    if (o.c > 0) { ctx.fillStyle = '#b07a3e'; for (let i = 0; i < Math.min(o.c, 6); i++) ctx.fillRect(o.x - 12 + i * 4, o.y - 36, 3, 8); }
+  }
   dctx.globalCompositeOperation = 'source-over'; dctx.clearRect(0, 0, W, H);
   dctx.fillStyle = 'rgba(4,6,16,0.94)'; dctx.fillRect(0, 0, W, H); dctx.globalCompositeOperation = 'destination-out';
   cut(CX, CY, fireLight() * (0.95 + Math.random() * 0.05), 1);
   if (state === 'play') cut(player.x, player.y, playerLight(), 1);
+  for (const o of others) cut(o.x, o.y, o.lr || 60, 1);
   for (let k = 0; k < bl('torch'); k++) { const p = structPos('torch', k); cut(p.x, p.y, 78, 0.95); }
   if (bl('turret')) { const p = structPos('turret'); cut(p.x, p.y, 40, 0.8); }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(dark, 0, 0);
@@ -825,7 +863,304 @@ function drawGame() {
   }
 }
 
-const SCR = ['worlds', 'levels', 'bench', 'ach', 'set'];
+function U() { return Math.min(W, H); }
+const ux = x => (x - CX) / U(), uy = y => (y - CY) / U(), X = v => CX + v * U(), Y = v => CY + v * U();
+const TY = Object.keys(MON), PKK = Object.keys(PK), rd = n => Math.round(n * 1000) / 1000;
+let netT = 0, snapT = 0, evq = [], lastMsgT = 0, sid = 0;
+const rosterOf = id => net.roster.find(r => r.id === id) || { n: 'Joueur', sk: 0 };
+const myName = () => S.set.name || (S.set.name = 'Joueur' + (100 + Math.floor(Math.random() * 900)));
+const mkOther = (id, sk) => ({ id, x: CX, y: CY + 140, tx: CX, ty: CY + 140, fx: 1, fy: 0, dashT: 0, dashCD: 0, c: 0, lr: 60, moving: false, sk: sk | 0 });
+function genCode() { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 5; i++) s += a[Math.floor(Math.random() * a.length)]; return s; }
+function broadcast(m) { for (const k in net.conns) { try { net.conns[k].send(m); } catch (e) {} } }
+const lobbyBroadcast = () => broadcast({ t: 'lobby', r: net.roster, w: net.w, l: net.l, d: net.d });
+function mpReset() {
+  try { for (const k in net.conns) net.conns[k].close(); if (net.conn) net.conn.close(); if (net.peer) net.peer.destroy(); } catch (e) {}
+  Object.assign(net, { on: false, host: false, mode: '', peer: null, conn: null, conns: {}, code: '', status: '', roster: [], id: 0 }); others = [];
+}
+function mpLeaveAll() { mpReset(); state = 'home'; }
+function mpHost(retry) {
+  if (typeof Peer === 'undefined') { say('Multijoueur indisponible : connexion requise'); return; }
+  mpReset(); net.mode = 'host'; net.host = true; net.code = genCode(); net.status = 'Création du salon…';
+  net.roster = [{ id: 0, n: myName(), sk: S.skin }]; net.w = curW; net.l = Math.min(S.unl[curW], MAXL); net.d = S.set.diff; state = 'mp';
+  try {
+    const p = net.peer = new Peer('ember-' + net.code);
+    p.on('open', () => { net.status = 'Salon ouvert : partage le code !'; });
+    p.on('connection', hostAccept);
+    p.on('error', e => { if (e.type === 'unavailable-id' && (retry || 0) < 3) mpHost((retry || 0) + 1); else net.status = 'Erreur : ' + e.type; });
+    p.on('disconnected', () => { net.status = 'Connexion perdue'; });
+  } catch (e) { net.status = 'Erreur réseau'; }
+}
+function hostAccept(c) {
+  const setup = () => {
+    let id = 1; while (net.conns[id]) id++;
+    if (id > 3 || net.on) { c.send({ t: 'full' }); setTimeout(() => c.close(), 300); return; }
+    net.conns[id] = c;
+    c.on('data', m => hostData(id, m));
+    c.on('close', () => hostDrop(id));
+    c.send({ t: 'welcome', id });
+  };
+  if (c.open) setup(); else c.on('open', setup);
+}
+function hostData(id, m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.t === 'hello') {
+    net.roster = net.roster.filter(r => r.id !== id); net.roster.push({ id, n: String(m.n || 'Joueur').slice(0, 12), sk: m.sk | 0 });
+    if (!others.find(o => o.id === id)) others.push(mkOther(id, m.sk)); lobbyBroadcast();
+  } else if (m.t === 'in') {
+    const o = others.find(o => o.id === id);
+    if (o && [m.x, m.y, m.lr, m.fx, m.fy].every(Number.isFinite)) { o.x = X(m.x); o.y = Y(m.y); o.fx = m.fx; o.fy = m.fy; o.dashT = m.d ? 0.1 : 0; o.lr = clamp(m.lr, 0, 0.6) * U(); o.moving = !!m.mv; }
+  } else if (m.t === 'nova' && net.on) { const o = others.find(o => o.id === id); if (o) useNova(o); }
+}
+function hostDrop(id) {
+  delete net.conns[id]; const r = rosterOf(id); net.roster = net.roster.filter(x => x.id !== id); others = others.filter(o => o.id !== id);
+  say(r.n + ' a quitté'); lobbyBroadcast();
+}
+function mpKick(id) { const c = net.conns[id]; if (!c) return; try { c.send({ t: 'kick' }); } catch (e) {} setTimeout(() => { try { c.close(); } catch (e) {} }, 200); hostDrop(id); }
+function mpJoin(code) {
+  if (typeof Peer === 'undefined') { say('Multijoueur indisponible : connexion requise'); return; }
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  if (code.length < 5) { say('Code invalide'); return; }
+  mpReset(); net.mode = 'client'; net.code = code; net.status = 'Connexion…'; state = 'mp';
+  setTimeout(() => { if (net.mode === 'client' && !net.roster.length) net.status = 'Pas de réponse : vérifie le code'; }, 12000);
+  try {
+    const p = net.peer = new Peer();
+    p.on('open', () => {
+      const c = net.conn = p.connect('ember-' + code, { serialization: 'json', reliable: true });
+      const go = () => { c.send({ t: 'hello', n: myName(), sk: S.skin }); net.status = 'Connecté'; };
+      if (c.open) go(); else c.on('open', go);
+      c.on('data', clientData);
+      c.on('close', () => { if (net.mode === 'client') { say('Salon fermé'); mpReset(); state = 'home'; } });
+      c.on('error', () => { net.status = 'Erreur de connexion'; });
+    });
+    p.on('error', e => { net.status = e.type === 'peer-unavailable' ? 'Salon introuvable' : 'Erreur : ' + e.type; });
+  } catch (e) { net.status = 'Erreur réseau'; }
+}
+function clientData(m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.t === 'lobby') { net.roster = m.r; net.w = m.w; net.l = m.l; net.d = m.d; }
+  else if (m.t === 'welcome') net.id = m.id;
+  else if (m.t === 'full') { say('Salon complet'); mpReset(); state = 'home'; }
+  else if (m.t === 'kick') { say('Tu as été expulsé'); mpReset(); state = 'home'; }
+  else if (m.t === 'start') { net.on = true; net.w = m.w; net.l = m.l; net.d = m.d; others = []; startLevel(m.w, m.l); }
+  else if (m.t === 'snap' && net.on && state === 'play') applySnap(m);
+  else if (m.t === 'end') clientEnd(m);
+}
+function mpStart() {
+  if (!net.host || net.on || !net.roster.length) return;
+  net.on = true; broadcast({ t: 'start', w: net.w, l: net.l, d: net.d }); startLevel(net.w, net.l);
+}
+function mpEnd(win) { if (net.on && net.host) broadcast({ t: 'end', win: win ? 1 : 0, st: result.stars | 0, b: result.bonus | 0, cr: coinsRun, kr: killsRun, bc: bestCombo }); }
+function clientEnd(m) {
+  if (!net.on || state === 'win' || state === 'over') return;
+  S.coins += m.cr; S.st.coins += m.cr; S.st.kills += m.kr; if (m.win) S.st.wins++; else S.st.deaths++;
+  coinsRun = m.cr; killsRun = m.kr; bestCombo = m.bc; result = { stars: m.st, bonus: m.b, lost: 0, newWorld: '' };
+  state = m.win ? 'win' : 'over'; overT = t; arrowPtr = {}; joy = null; save(); if (m.win) sfx.victory(); else sfx.over();
+}
+function mpBackToLobby() { net.on = false; state = 'mp'; if (net.host) lobbyBroadcast(); }
+function mpEndTap(x, y) {
+  if (hit(resB(0), x, y)) { sfx.click(); mpBackToLobby(); } else if (hit(resB(2), x, y)) { sfx.click(); mpLeaveAll(); }
+}
+function buildSnap() {
+  const q = rd;
+  return {
+    t: 'snap', f: Math.round(fuel * 10) / 10, k: killed, T: total, sp: spawned, cr: coinsRun, cb: combo, nv: Math.round(nova), sg: surgeT > 0 ? 1 : 0, ev: evKind, et: Math.round(evT * 10) / 10, fz: freezeT > 0 ? 1 : 0, mg: magnetT > 0 ? 1 : 0,
+    bs: bossRef ? [Math.round(bossRef.hp * 10) / 10, Math.round(bossRef.max * 10) / 10, bossName] : 0,
+    sh: shadows.map(s => [s.id, TY.indexOf(s.type), q(ux(s.x)), q(uy(s.y)), q(s.hp / s.max), (s.elite ? 1 : 0) | (s.vis ? 2 : 0)]),
+    wd: woods.map(w => [q(ux(w.x)), q(uy(w.y)), q(w.a)]), pk: pks.map(p => [q(ux(p.x)), q(uy(p.y)), PKK.indexOf(p.k), Math.round(p.life)]),
+    ob: orbs.map(o => [q(ux(o.x)), q(uy(o.y))]), pr: proj.map(p => [q(ux(p.x)), q(uy(p.y))]),
+    pl: PL().map(p => [p.id | 0, q(ux(p.x)), q(uy(p.y)), q(p.fx), q(p.fy), p.dashT > 0 ? 1 : 0, p.c, q(lightOf(p) / U())]), e: evq.splice(0)
+  };
+}
+function applyEv(e) {
+  if (e[0] === 0) burst(X(e[1]), Y(e[2]), e[3], e[4], e[5]);
+  else if (e[0] === 1) floatT(X(e[1]), Y(e[2]), e[3], e[4]);
+  else if (e[0] === 2) rings.push({ x: X(e[1]), y: Y(e[2]), r: 0, max: e[3] * U(), life: 0.45 });
+  else if (e[0] === 4) { if (sfx[e[1]]) sfx[e[1]](); }
+  else if (e[0] === 5) { msg = e[1]; msg2 = e[2]; msgT = 2.5; }
+}
+function applySnap(m) {
+  fuel = m.f; killed = m.k; total = m.T; spawned = m.sp; coinsRun = m.cr; combo = m.cb; nova = m.nv; surgeT = m.sg; evKind = m.ev || ''; evT = m.et; freezeT = m.fz; magnetT = m.mg;
+  bossRef = m.bs ? { hp: m.bs[0], max: m.bs[1] } : null; if (m.bs) bossName = m.bs[2];
+  const old = {}; shadows.forEach(s => old[s.id] = s);
+  shadows = m.sh.map(a => {
+    const ty = TY[a[1]], tx = X(a[2]), tyy = Y(a[3]); let s = old[a[0]];
+    if (!s) s = { id: a[0], type: ty, x: tx, y: tyy, ph: a[0] * 1.7 % 6.28 };
+    s.tx = tx; s.ty = tyy; s.hp = a[4]; s.max = 1; s.elite = !!(a[5] & 1); s.vis = !!(a[5] & 2); s.r = MON[ty].r * (s.elite ? 1.15 : 1); return s;
+  });
+  woods = m.wd.map(a => ({ x: X(a[0]), y: Y(a[1]), a: a[2] }));
+  pks = m.pk.map(a => ({ x: X(a[0]), y: Y(a[1]), k: PKK[a[2]], life: a[3] }));
+  orbs = m.ob.map(a => ({ x: X(a[0]), y: Y(a[1]) })); proj = m.pr.map(a => ({ x: X(a[0]), y: Y(a[1]) }));
+  const seen = {};
+  for (const a of m.pl) {
+    if (a[0] === net.id) { player.c = a[6]; continue; }
+    seen[a[0]] = 1; let o = others.find(o => o.id === a[0]);
+    if (!o) { o = mkOther(a[0], rosterOf(a[0]).sk); o.x = X(a[1]); o.y = Y(a[2]); others.push(o); }
+    o.tx = X(a[1]); o.ty = Y(a[2]); o.fx = a[3]; o.fy = a[4]; o.dashT = a[5] ? 0.1 : 0; o.c = a[6]; o.lr = a[7] * U();
+  }
+  others = others.filter(o => seen[o.id]);
+  for (const e of m.e) applyEv(e);
+}
+function clientTick(dt) {
+  movePlayer(dt);
+  if ((netT -= dt) <= 0 && net.conn) {
+    netT = 0.05;
+    try { net.conn.send({ t: 'in', x: rd(ux(player.x)), y: rd(uy(player.y)), fx: rd(player.fx), fy: rd(player.fy), d: player.dashT > 0 ? 1 : 0, lr: rd(playerLight() / U()), mv: player.moving ? 1 : 0 }); } catch (e) {}
+  }
+  const k = Math.min(1, dt * 14);
+  for (const s of shadows) { s.x += (s.tx - s.x) * k; s.y += (s.ty - s.y) * k; }
+  for (const o of others) { o.moving = Math.hypot(o.tx - o.x, o.ty - o.y) > 1.5; o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; }
+}
+function netHostTick(dt) {
+  if (msgT > lastMsgT) evq.push([5, msg, msg2]); lastMsgT = msgT;
+  if ((snapT -= dt) <= 0 && Object.keys(net.conns).length) { snapT = 0.066; broadcast(buildSnap()); } else if (evq.length > 200) evq.length = 0;
+}
+['kill', 'hitfire', 'deposit', 'pickup', 'steal', 'hurt', 'night', 'win', 'shot', 'orb', 'power', 'nova', 'boss', 'combo'].forEach(k => {
+  const f = sfx[k]; sfx[k] = (...a) => { if (net.on && net.host) evq.push([4, k]); f(...a); };
+});
+
+const mpBtn = i => R(CX, 190 + i * 80, bw(), 60);
+const inviteR = () => R(CX, 196, bw(), 40);
+const rosRow = i => ({ x: 14, y: 226 + i * 38, w: W - 28, h: 34 });
+const kickR = i => R(W - 36, 226 + i * 38 + 17, 36, 28);
+const selY = k => 226 + 4 * 38 + 12 + k * 46;
+const decR = k => R(W - 118, selY(k) + 18, 36, 34), incR = k => R(W - 34, selY(k) + 18, 36, 34);
+const mpDR = i => R(14 + (W - 28) / 4 * (i + .5), selY(2) + 20, (W - 28) / 4 - 6, 34);
+const launchR = () => R(CX, selY(3) + 24, bw(), 52);
+function drawMP() {
+  bgScreen(); header('Multijoueur');
+  if (!net.mode) {
+    txt('👥 Coopération en ligne', CX, 130, 20, '#fff'); txt('Jusqu\'à 4 joueurs • défendez le même feu', CX, 154, 12, '#b9b4d8');
+    button(mpBtn(0), '🏠 Créer un salon', 'main'); button(mpBtn(1), '🔗 Rejoindre un salon', 'sec');
+    txt(typeof Peer === 'undefined' ? '⚠ Connexion internet requise' : 'Ton nom : ' + myName() + '  (touche pour changer)', CX, 190 + 80 * 2 + 20, 12, typeof Peer === 'undefined' ? '#ff8a9a' : '#8a86a8');
+    return;
+  }
+  panel(14, 84, W - 28, 96, 18);
+  txt('CODE DU SALON', CX, 106, 11, '#b9b4d8'); txt(net.code.split('').join(' '), CX, 146, 34, '#ffd36b'); txt(net.status, CX, 168, 12, '#d8d4f0');
+  if (net.host) button(inviteR(), '📤 Inviter un ami (lien)', 'sec');
+  net.roster.forEach((r, i) => {
+    const q = rosRow(i); panel(q.x, q.y, q.w, q.h, 12);
+    txt((r.id === 0 ? '👑 ' : '') + r.n + (r.id === net.id ? '  (toi)' : ''), q.x + 14, q.y + 23, 14, '#fff', 'left');
+    if (net.host && r.id !== 0) button(kickR(i), '✖', 'danger');
+  });
+  const th = WORLDS[clamp(net.w, 0, 4)];
+  if (net.host) {
+    [['Monde', th.ic + ' ' + (net.w + 1)], ['Niveau', String(net.l)]].forEach(([n, v], k) => { txt(n, 24, selY(k) + 40, 15, '#fff', 'left'); button(decR(k), '◀', 'sec'); txt(v, W - 76, selY(k) + 40, 15, '#ffd36b'); button(incR(k), '▶', 'sec'); });
+    DIFFS.forEach((d, i) => button(mpDR(i), d.ic, net.d === i ? 'on' : 'sec', net.d === i ? d.col : null));
+    button(launchR(), '▶ LANCER LA PARTIE', net.roster.length > 0 ? 'main' : 'off');
+  } else {
+    txt(th.ic + ' ' + th.n + '  •  Niveau ' + net.l, CX, selY(0) + 30, 15, '#ffd36b'); txt(DIFFS[clamp(net.d, 0, 3)].ic + ' ' + DIFFS[clamp(net.d, 0, 3)].n, CX, selY(0) + 56, 14, '#fff');
+    txt('En attente de l\'hôte…', CX, selY(0) + 96, 14, '#b9b4d8'); button(R(CX, selY(0) + 140, bw(), 44), 'Quitter le salon', 'sec');
+  }
+}
+function share() {
+  const url = location.href.split('#')[0] + '#join=' + net.code, txtm = 'Rejoins ma partie de Last Ember ! Code : ' + net.code;
+  try { if (navigator.share) { navigator.share({ title: 'Last Ember', text: txtm, url }); return; } navigator.clipboard.writeText(url); say('Lien copié !'); } catch (e) { try { prompt('Copie ce lien :', url); } catch (e2) {} }
+}
+function downMP(x, y) {
+  if (y < 72) { if (hit(backR(), x, y)) { sfx.click(); mpLeaveAll(); } return; }
+  if (!net.mode) {
+    if (hit(mpBtn(0), x, y)) { sfx.click(); mpHost(); }
+    else if (hit(mpBtn(1), x, y)) { sfx.click(); let c = null; try { c = prompt('Code du salon (5 caractères) :'); } catch (e) {} if (c) mpJoin(c); }
+    else if (y > 190 + 160) { let n = null; try { n = prompt('Ton nom :', myName()); } catch (e) {} if (n) { S.set.name = n.trim().slice(0, 12) || myName(); save(); } }
+    return;
+  }
+  if (net.host) {
+    if (hit(inviteR(), x, y)) { share(); return; }
+    net.roster.forEach((r, i) => { if (r.id !== 0 && hit(kickR(i), x, y)) mpKick(r.id); });
+    const wmax = 4, lmax = () => Math.min(S.unl[net.w], MAXL);
+    if (hit(decR(0), x, y)) { do net.w = (net.w + 4) % 5; while (!wOpen(net.w)); net.l = Math.min(net.l, lmax()); lobbyBroadcast(); }
+    else if (hit(incR(0), x, y)) { do net.w = (net.w + 1) % 5; while (!wOpen(net.w)); net.l = Math.min(net.l, lmax()); lobbyBroadcast(); }
+    else if (hit(decR(1), x, y)) { net.l = net.l <= 1 ? lmax() : net.l - 1; lobbyBroadcast(); }
+    else if (hit(incR(1), x, y)) { net.l = net.l >= lmax() ? 1 : net.l + 1; lobbyBroadcast(); }
+    DIFFS.forEach((d, i) => { if (hit(mpDR(i), x, y)) { net.d = i; lobbyBroadcast(); } });
+    if (hit(launchR(), x, y)) { sfx.click(); mpStart(); }
+  } else if (hit(R(CX, selY(0) + 140, bw(), 44), x, y)) mpLeaveAll();
+}
+
+const ADMIN_PIN = '1234';
+const ADMF = { god: false, one: false, inf: false, elite: false, speed: 1, fps: false, jw: 0, jl: 1 };
+let admBack = 'home', fps = 60, admTaps = [];
+const cheat = k => !net.on && ADMF[k];
+const inGame = () => !net.on && (admBack === 'play' || admBack === 'pause');
+const admBtn = () => ({ x: 26, y: H - 26, r: 18 });
+function drawAdmBtn() {
+  if (!S.admin || net.on) return; const b = admBtn();
+  ctx.fillStyle = 'rgba(255,90,90,.25)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 2; ctx.stroke(); txt('🛠️', b.x, b.y + 6, 16);
+}
+function admLogin() {
+  let p = null; try { p = prompt('Code administrateur :'); } catch (e) {}
+  if (p === null) return;
+  if (p === ADMIN_PIN) { S.admin = true; save(); say('🛠️ Mode admin activé'); admOpen(); } else { say('Code incorrect'); sfx.hurt(); }
+}
+function admOpen() { if (!S.admin) return admLogin(); if (state !== 'admin') admBack = state; state = 'admin'; scrollY = 0; }
+function unlockAll() { for (let w = 0; w < 5; w++) for (let i = 1; i <= MAXL; i++) { S.stars[key(w, i)] = 3; S.hard[key(w, i)] = Math.max(S.hard[key(w, i)] || 0, 2); } S.unl = [41, 41, 41, 41, 41]; }
+function maxAll() { PERM.forEach(p => S.perm[p.k] = PMAX); BASE.forEach(b => S.base[b.k] = b.costs.length); S.skins = SKINS.map((s, i) => i); }
+function allAch() { ACH.forEach(a => S.ach[a.id] = 1); }
+function admSpawn(type) { const [x, y] = edgePos(); mkShadow(type, x, y, true, ADMF.elite); }
+function admPk(k) { pks.push({ x: player.x + 40, y: player.y, k, life: 20 }); }
+function exportSave() {
+  const s = JSON.stringify(S);
+  try { navigator.clipboard.writeText(s).then(() => say('Sauvegarde copiée'), () => prompt('Copie ta sauvegarde :', s)); } catch (e) { try { prompt('Copie ta sauvegarde :', s); } catch (e2) {} }
+}
+function importSave() {
+  let j = null; try { j = prompt('Colle la sauvegarde :'); } catch (e) {} if (!j) return;
+  try { S = Object.assign(DEFS(), JSON.parse(j)); normS(); save(); say('Sauvegarde importée'); } catch (e) { say('Sauvegarde invalide'); }
+}
+const cyc = (a, v, d) => a[(a.indexOf(v) + d + a.length) % a.length];
+const SPD = [0.5, 1, 2, 3];
+const tg = (n, k) => ({ n, t: () => ADMF[k], f: () => { ADMF[k] = !ADMF[k]; } });
+const ADM = [
+  { h: '💰 Ressources' },
+  { n: '+1 000 pièces', f: () => { S.coins += 1000; } }, { n: '+100 000 pièces', f: () => { S.coins += 100000; } }, { n: 'Pièces à zéro', f: () => { S.coins = 0; } },
+  { h: '🔓 Progression' },
+  { n: 'Tout débloquer (mondes, niveaux, ⭐)', f: unlockAll }, { n: 'Tout au max (équipement, base, skins)', f: maxAll }, { n: 'Tous les succès', f: allAch },
+  { n: 'Cadeau du jour : réinitialiser', f: () => { S.daily.last = ''; } },
+  { h: '🗺️ Aller directement à un niveau' },
+  { s: 1, n: 'Monde', v: () => ADMF.jw + 1, d: () => { ADMF.jw = (ADMF.jw + 4) % 5; }, i: () => { ADMF.jw = (ADMF.jw + 1) % 5; } },
+  { s: 1, n: 'Niveau', v: () => ADMF.jl, d: () => { ADMF.jl = ADMF.jl <= 1 ? MAXL : ADMF.jl - 1; }, i: () => { ADMF.jl = ADMF.jl >= MAXL ? 1 : ADMF.jl + 1; } },
+  { n: '▶ Lancer ce niveau', f: () => startLevel(ADMF.jw, ADMF.jl) },
+  { h: '🎮 Partie en cours' },
+  { ...tg('Mode Dieu (feu infini)', 'god'), g: 1 }, { ...tg('Un coup (ombres tuées à vue)', 'one'), g: 1 }, { ...tg('Dash et Nova illimités', 'inf'), g: 1 },
+  { n: 'Vitesse du jeu', v: () => '×' + ADMF.speed, g: 1, f: () => { ADMF.speed = cyc(SPD, ADMF.speed, 1); } },
+  { n: 'Victoire immédiate', g: 1, f: () => { state = admBack; winLevel(); } },
+  { n: 'Tuer toutes les ombres', g: 1, f: () => shadows.forEach(s => { s.hp = 0; }) },
+  { n: 'Feu à 100 %', g: 1, f: () => { fuel = 100; } }, { n: 'Nova pleine', g: 1, f: () => { nova = 100; } }, { n: '+5 bois portés', g: 1, f: () => { player.c += 5; } },
+  { n: 'Forcer l\'événement du monde', g: 1, f: () => { evKind = WORLDS[curW].ev; evT = 9; } },
+  { h: '👾 Faire apparaître (n\'avance pas le raid)' },
+  { ...tg('Version élite', 'elite'), g: 1 },
+  ...Object.keys(MON).filter(k => k !== 'mini').map(k => ({ n: TNAME[k] || 'Boss', g: 1, f: () => admSpawn(k) })),
+  { h: '🎁 Bonus' },
+  ...Object.keys(PK).map(k => ({ n: PK[k].ic + ' ' + { fuel: 'Feu', freeze: 'Gel', bomb: 'Bombe', magnet: 'Aimant' }[k], g: 1, f: () => admPk(k) })),
+  { h: '🛠️ Outils' },
+  tg('Afficher FPS / debug', 'fps'), { n: 'Copier la sauvegarde', f: exportSave }, { n: 'Importer une sauvegarde', f: importSave },
+  { n: 'Désactiver le mode admin', f: () => { S.admin = false; save(); state = 'home'; say('Mode admin désactivé'); } }
+];
+function admLay() { let y = 84 - scrollY; return ADM.map(r => { const h = r.h ? 38 : 52, o = { r, y, h }; y += h; return o; }); }
+const admSel = (y, k) => R(k ? W - 34 : W - 118, y + 26, 34, 32);
+function drawAdmin() {
+  bgScreen(); const L = admLay(), e = L[L.length - 1];
+  scrollMax = Math.max(0, e.y + e.h + scrollY + 20 - H); scrollY = clamp(scrollY, 0, scrollMax);
+  L.forEach(({ r, y, h }) => {
+    if (y > H || y + h < 60) return;
+    if (r.h) { txt(r.h, 20, y + 26, 14, '#ffb347', 'left'); return; }
+    const off = r.g && !inGame();
+    if (r.s) { panel(14, y + 4, W - 28, h - 8, 14); txt(r.n, 28, y + 32, 14, '#fff', 'left'); button(admSel(y, 0), '◀', 'sec'); txt(String(r.v()), W - 76, y + 32, 14, '#ffd36b'); button(admSel(y, 1), '▶', 'sec'); }
+    else button({ x: 14, y: y + 4, w: W - 28, h: h - 10 }, r.n + (r.v ? '   ' + r.v() : ''), off ? 'off' : r.t && r.t() ? 'on' : 'sec');
+  });
+  header('🛠️ Admin');
+}
+function tapAdmin(x, y) {
+  if (y < 76) return;
+  for (const { r, y: ry, h } of admLay()) {
+    if (r.h || y < ry + 4 || y > ry + h - 6) continue;
+    if (r.s) { if (hit(admSel(ry, 0), x, y)) r.d(); else if (hit(admSel(ry, 1), x, y)) r.i(); sfx.click(); return; }
+    if (r.g && !inGame()) { say('Disponible pendant une partie solo'); return; }
+    r.f(); sfx.click(); save(); return;
+  }
+}
+
+const SCR = ['worlds', 'levels', 'bench', 'ach', 'set', 'admin'];
+let leaveArm = -9;
 const backR = () => R(56, 38, 92, 38);
 const bw = () => Math.min(250, W - 60);
 function bgScreen(w) {
@@ -839,8 +1174,8 @@ function header(title) {
 }
 const homeY = () => H * 0.5;
 const playR = () => R(CX, homeY(), bw(), 60);
-const tileS = () => Math.min(84, (W - 70) / 3);
-const tileR = i => R(CX + (i - 1) * (tileS() + 12), homeY() + 100, tileS(), tileS());
+const tileS = () => Math.min(72, (W - 56) / 4);
+const tileR = i => R(CX + (i - 1.5) * (tileS() + 10), homeY() + 100, tileS(), tileS());
 const giftR = () => R(CX, homeY() + 100 + tileS() / 2 + 36, bw(), 44);
 const canGift = () => S.daily.last !== today();
 
@@ -858,13 +1193,13 @@ function drawHome() {
   ctx.shadowColor = '#ff7a1a'; ctx.shadowBlur = 26; txt('LAST EMBER', CX, H * 0.1, Math.min(44, W / 8.5), '#ffb347'); ctx.shadowBlur = 0;
   txt('La dernière braise', CX, H * 0.1 + 28, 15, '#b9b4d8');
   button(playR(), '▶ JOUER', 'main');
-  [['🔨', 'Établi'], ['🏆', 'Succès'], ['⚙️', 'Réglages']].forEach(([ic, n], i) => {
+  [['🔨', 'Établi'], ['🏆', 'Succès'], ['⚙️', 'Réglages'], ['👥', 'Multi']].forEach(([ic, n], i) => {
     const r = tileR(i); panel(r.x, r.y, r.w, r.h, 18); txt(ic, r.x + r.w / 2, r.y + r.h / 2 + 2, 30, '#fff'); txt(n, r.x + r.w / 2, r.y + r.h - 10, 12, '#d8d4f0');
   });
   button(giftR(), canGift() ? '🎁 Cadeau du jour' : '🎁 Reviens demain', canGift() ? 'sec' : 'off', canGift() ? '#ffd36b' : null);
   if (canGift()) { ctx.fillStyle = '#ff3b5c'; ctx.beginPath(); ctx.arc(giftR().x + giftR().w - 10, giftR().y + 8, 6, 0, 7); ctx.fill(); }
   txt('Monde ' + (curW + 1) + '  •  ⭐ ' + totalStars() + '  •  ' + DIFFS[S.set.diff].ic + ' ' + DIFFS[S.set.diff].n, CX, H - 22, 13, '#8a86a8');
-  coinPill(14, 34, 'left'); txt(muted ? '🔇' : '🔊', W - 26, 34, 22, '#fff');
+  coinPill(14, 34, 'left'); txt(muted ? '🔇' : '🔊', W - 26, 34, 22, '#fff'); drawAdmBtn();
 }
 
 const wCard = w => ({ x: 14, y: 92 + w * 130 - scrollY, w: W - 28, h: 118 });
@@ -1025,14 +1360,14 @@ function drawWin() {
   txt('+' + coinsRun + ' 🪙', CX, H * 0.33, 22, '#fff'); txt('dont bonus de victoire : ' + result.bonus + '  •  ' + diff().ic + ' ' + diff().n, CX, H * 0.33 + 24, 12, '#aaa');
   txt('Ombres vaincues : ' + killsRun + '   •   Meilleur combo : x' + bestCombo, CX, H * 0.33 + 46, 12, '#b9b4d8');
   if (result.newWorld) txt('🔓 Nouveau monde : ' + result.newWorld, CX, H * 0.33 + 78, 16, '#7ad67a'); else if (result.stars < 3) txt('Garde plus de feu pour gagner 3 étoiles', CX, H * 0.33 + 70, 12, '#8a86a8');
-  button(resB(0), lvl < MAXL ? 'SUIVANT ▶' : 'Mondes 🌍', 'main'); button(resB(1), '🔨 Établi', 'sec'); button(resB(2), 'Niveaux', 'sec');
+  button(resB(0), net.on ? '↩ Retour au salon' : lvl < MAXL ? 'SUIVANT ▶' : 'Mondes 🌍', 'main'); if (!net.on) button(resB(1), '🔨 Établi', 'sec'); button(resB(2), net.on ? 'Quitter' : 'Niveaux', 'sec');
 }
 function drawOver() {
   ctx.fillStyle = 'rgba(4,4,12,.82)'; ctx.fillRect(0, 0, W, H);
   txt('La braise s\'est éteinte', CX, H * 0.2, 28, '#ff5a3b'); txt('Niveau ' + lvl + '  •  Raid ' + Math.round(100 * killed / total) + '%', CX, H * 0.2 + 36, 17, '#fff');
   if (result.lost) txt('Hardcore : −' + result.lost + ' 🪙 perdues', CX, H * 0.2 + 66, 16, '#ff6b6b'); else txt('+' + coinsRun + ' 🪙 gardées', CX, H * 0.2 + 66, 16, '#ffd36b');
   txt('Meilleur combo : x' + bestCombo + '  •  Ombres vaincues : ' + killsRun, CX, H * 0.2 + 90, 12, '#b9b4d8'); txt('Améliore ta base à l\'établi pour revenir plus fort !', CX, H * 0.2 + 114, 12, '#8a86a8');
-  button(resB(0), 'REJOUER', 'main'); button(resB(1), '🔨 Établi', 'sec'); button(resB(2), 'Niveaux', 'sec');
+  button(resB(0), net.on ? '↩ Retour au salon' : 'REJOUER', 'main'); if (!net.on) button(resB(1), '🔨 Établi', 'sec'); button(resB(2), net.on ? 'Quitter' : 'Niveaux', 'sec');
 }
 const pauseB = i => R(CX, H * 0.42 + i * 62, bw(), i ? 46 : 56);
 function drawPause() {
@@ -1041,10 +1376,11 @@ function drawPause() {
 }
 function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#0b0b16'; ctx.fillRect(0, 0, W, H);
-  const f = { home: drawHome, worlds: drawWorlds, levels: drawLevels, brief: drawBrief, bench: drawBench, ach: drawAch, set: drawSet }[state];
+  const f = { home: drawHome, worlds: drawWorlds, levels: drawLevels, brief: drawBrief, bench: drawBench, ach: drawAch, set: drawSet, mp: drawMP, admin: drawAdmin }[state];
   if (f) f();
   else { drawGame(); ctx.setTransform(1, 0, 0, 1, 0, 0); ({ pick: drawPick, pause: drawPause, win: drawWin, over: drawOver })[state] && ({ pick: drawPick, pause: drawPause, win: drawWin, over: drawOver })[state](); }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (ADMF.fps && !net.on) txt(Math.round(fps) + ' FPS • ' + shadows.length + ' ombres • ' + parts.length + ' part. • ' + W + '×' + H + ' • ' + state, CX, H - 8, 10, '#7aff9a');
   if (toast.t > 0) {
     ctx.globalAlpha = clamp(toast.t, 0, 1); const ty = state === 'play' ? 190 : H - 60, w = Math.min(W - 40, 300);
     ctx.fillStyle = 'rgba(10,10,24,.92)'; rr(CX - w / 2, ty - 22, w, 40, 20); ctx.fill(); ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.stroke(); txt(toast.s, CX, ty + 5, 14, '#fff'); ctx.globalAlpha = 1;
@@ -1060,7 +1396,7 @@ function claimGift() {
 function openLevels() { state = 'levels'; scrollY = clamp((Math.ceil(Math.min(S.unl[curW], MAXL) / 4) - 2) * (cellSize() + cellGap()), 0, 9999); }
 function tap(x, y) {
   if (y < 72 || state === 'worlds' || state === 'levels' || state === 'bench' || state === 'ach' || state === 'set') {
-    if (y < 72 && hit(backR(), x, y)) { sfx.click(); state = state === 'levels' ? 'worlds' : 'home'; scrollY = 0; return; }
+    if (y < 72 && hit(backR(), x, y)) { sfx.click(); state = state === 'levels' ? 'worlds' : state === 'admin' ? admBack : 'home'; scrollY = 0; return; }
   }
   if (y < 76) return;
   if (state === 'worlds') {
@@ -1073,14 +1409,19 @@ function tap(x, y) {
     TABS.forEach((k, i) => { if (hit(tabR(i), x, y)) { if (tab !== k) { tab = k; scrollY = 0; sfx.click(); } } });
     if (y < LT) return; benchItems().forEach((it, i) => { if (hit(buyR(rowRect(i)), x, y)) buy(it); });
   } else if (state === 'set') tapSet(x, y);
+  else if (state === 'admin') tapAdmin(x, y);
 }
 function down(x, y, id) {
-  if (Math.hypot(x - (W - 26), y - 28) < 24 && !['worlds', 'levels', 'bench', 'ach', 'set', 'brief'].includes(state)) { setMute(!muted); if (!muted) sfx.click(); return; }
+  if (Math.hypot(x - (W - 26), y - 28) < 24 && !['worlds', 'levels', 'bench', 'ach', 'set', 'brief', 'mp', 'admin'].includes(state)) { setMute(!muted); if (!muted) sfx.click(); return; }
+  if (S.admin && !net.on && ['home', 'play', 'pause', 'win', 'over'].includes(state) && Math.hypot(x - admBtn().x, y - admBtn().y) < 24) { admOpen(); return; }
+  if (state === 'mp') { downMP(x, y); return; }
   if (state === 'home') {
+    if (y > H * 0.1 - 40 && y < H * 0.1 + 36) { admTaps = admTaps.filter(a => t - a < 3); admTaps.push(t); if (admTaps.length >= 5) { admTaps = []; admOpen(); } return; }
     if (hit(playR(), x, y)) { sfx.click(); state = 'worlds'; scrollY = 0; }
     else if (hit(tileR(0), x, y)) { sfx.click(); state = 'bench'; scrollY = 0; }
     else if (hit(tileR(1), x, y)) { sfx.click(); state = 'ach'; scrollY = 0; }
     else if (hit(tileR(2), x, y)) { sfx.click(); state = 'set'; scrollY = 0; }
+    else if (hit(tileR(3), x, y)) { sfx.click(); state = 'mp'; }
     else if (hit(giftR(), x, y)) claimGift();
     return;
   }
@@ -1091,6 +1432,7 @@ function down(x, y, id) {
   }
   if (state === 'over' || state === 'win') {
     if (t - overT < 0.8) return;
+    if (net.on) { mpEndTap(x, y); return; }
     if (hit(resB(0), x, y)) { sfx.click(); if (state === 'win') { if (lvl < MAXL) startLevel(curW, lvl + 1); else { state = 'worlds'; scrollY = 0; } } else startLevel(curW, lvl); }
     else if (hit(resB(1), x, y)) { sfx.click(); state = 'bench'; scrollY = 0; }
     else if (hit(resB(2), x, y)) { sfx.click(); openLevels(); }
@@ -1102,7 +1444,11 @@ function down(x, y, id) {
   }
   if (state === 'pick') { choices.forEach((c, i) => { if (hit(cardRect(i), x, y)) { up[c.id]++; sfx.pick(); resume(); } }); return; }
   if (state !== 'play') return;
-  const pc = pauseC(); if (Math.hypot(x - pc.x, y - pc.y) < pc.r + 6) { state = 'pause'; arrowPtr = {}; joy = null; return; }
+  const pc = pauseC();
+  if (Math.hypot(x - pc.x, y - pc.y) < pc.r + 6) {
+    if (net.on) { if (t - leaveArm < 3) mpLeaveAll(); else { leaveArm = t; say('Touche encore pour quitter la partie'); } return; }
+    state = 'pause'; arrowPtr = {}; joy = null; return;
+  }
   const b = dashBtn(), nb = novaBtn();
   if (Math.hypot(x - b.x, y - b.y) < b.r + 12) { doDash(); return; }
   if (Math.hypot(x - nb.x, y - nb.y) < nb.r + 10) { doNova(); return; }
@@ -1139,8 +1485,18 @@ function keyJoy() {
 addEventListener('resize', resize); resize();
 player = { x: CX, y: CY, fx: 1, fy: 0, dashT: 0, dashCD: 0, moving: false };
 let last = performance.now();
-function loop(now) { const dt = Math.min((now - last) / 1000, 0.05); last = now; keyJoy(); update(dt); draw(); requestAnimationFrame(loop); }
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now; fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05; keyJoy();
+  const sp = net.on ? 1 : ADMF.speed, n = sp > 1 ? sp : 1, d = sp < 1 ? dt * sp : dt;
+  for (let i = 0; i < n; i++) update(d);
+  draw(); requestAnimationFrame(loop);
+}
 requestAnimationFrame(loop);
+
+if (typeof location !== 'undefined') {
+  if (/^#join=/i.test(location.hash)) mpJoin(location.hash.slice(6));
+  else if (location.hash === '#admin') setTimeout(admLogin, 300);
+}
 
 </script>
 </body>
