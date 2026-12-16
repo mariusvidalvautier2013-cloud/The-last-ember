@@ -1077,7 +1077,7 @@ function downMP(x, y) {
   } else if (hit(R(CX, selY(0) + 140, bw(), 44), x, y)) mpLeaveAll();
 }
 
-const ADMIN_PIN = '1234';
+const ADMIN_PIN = '1037289216';
 const ADMF = { god: false, one: false, inf: false, elite: false, speed: 1, fps: false, jw: 0, jl: 1 };
 let admBack = 'home', fps = 60, admTaps = [];
 const cheat = k => !net.on && ADMF[k];
@@ -1190,8 +1190,8 @@ function drawHome() {
   for (let i = 0; i < W / 24 + 1; i++) { const x = i * 24 + (i % 3) * 5, h = 34 + ((i * 37) % 28); ctx.beginPath(); ctx.moveTo(x - h * .3, hz + 4); ctx.lineTo(x, hz - h); ctx.lineTo(x + h * .3, hz + 4); ctx.fill(); }
   const fy = H * 0.36;
   glow(CX, fy, 200, 'rgba(255,140,40,.4)'); drawFire(CX, fy, 80); drawHero(CX - 75, fy + 2, 1, false, false); drawParts();
-  ctx.shadowColor = '#ff7a1a'; ctx.shadowBlur = 26; txt('LAST EMBER', CX, H * 0.1, Math.min(44, W / 8.5), '#ffb347'); ctx.shadowBlur = 0;
-  txt('La dernière braise', CX, H * 0.1 + 28, 15, '#b9b4d8');
+  ctx.shadowColor = '#ff7a1a'; ctx.shadowBlur = 26; txt('LAST EMBER', CX, titreY(), Math.min(44, W / 8.5), '#ffb347'); ctx.shadowBlur = 0;
+  txt('La dernière braise', CX, titreY() + 28, 15, '#b9b4d8');
   button(playR(), '▶ JOUER', 'main');
   [['🔨', 'Établi'], ['🏆', 'Succès'], ['⚙️', 'Réglages'], ['👥', 'Multi']].forEach(([ic, n], i) => {
     const r = tileR(i); panel(r.x, r.y, r.w, r.h, 18); txt(ic, r.x + r.w / 2, r.y + r.h / 2 + 2, 30, '#fff'); txt(n, r.x + r.w / 2, r.y + r.h - 10, 12, '#d8d4f0');
@@ -1199,7 +1199,7 @@ function drawHome() {
   button(giftR(), canGift() ? '🎁 Cadeau du jour' : '🎁 Reviens demain', canGift() ? 'sec' : 'off', canGift() ? '#ffd36b' : null);
   if (canGift()) { ctx.fillStyle = '#ff3b5c'; ctx.beginPath(); ctx.arc(giftR().x + giftR().w - 10, giftR().y + 8, 6, 0, 7); ctx.fill(); }
   txt('Monde ' + (curW + 1) + '  •  ⭐ ' + totalStars() + '  •  ' + DIFFS[S.set.diff].ic + ' ' + DIFFS[S.set.diff].n, CX, H - 22, 13, '#8a86a8');
-  coinPill(14, 34, 'left'); txt(muted ? '🔇' : '🔊', W - 26, 34, 22, '#fff'); drawAdmBtn();
+  coinPill(14, 34, 'left'); txt(muted ? '🔇' : '🔊', W - 26, 34, 22, '#fff'); drawAdmBtn(); drawCompteBox();
 }
 
 const wCard = w => ({ x: 14, y: 92 + w * 130 - scrollY, w: W - 28, h: 118 });
@@ -1416,7 +1416,8 @@ function down(x, y, id) {
   if (S.admin && !net.on && ['home', 'play', 'pause', 'win', 'over'].includes(state) && Math.hypot(x - admBtn().x, y - admBtn().y) < 24) { admOpen(); return; }
   if (state === 'mp') { downMP(x, y); return; }
   if (state === 'home') {
-    if (y > H * 0.1 - 40 && y < H * 0.1 + 36) { admTaps = admTaps.filter(a => t - a < 3); admTaps.push(t); if (admTaps.length >= 5) { admTaps = []; admOpen(); } return; }
+    if (compteHit(x, y)) { sfx.click(); deconnecter(); return; }
+    if (y > titreY() - 50 && y < titreY() + 36) { admTaps = admTaps.filter(a => t - a < 3); admTaps.push(t); if (admTaps.length >= 5) { admTaps = []; admOpen(); } return; }
     if (hit(playR(), x, y)) { sfx.click(); state = 'worlds'; scrollY = 0; }
     else if (hit(tileR(0), x, y)) { sfx.click(); state = 'bench'; scrollY = 0; }
     else if (hit(tileR(1), x, y)) { sfx.click(); state = 'ach'; scrollY = 0; }
@@ -1464,6 +1465,7 @@ function move(x, y, id) {
 }
 function end(id) { delete arrowPtr[id]; if (joy && joy.id === id) joy = null; }
 cv.addEventListener('pointerdown', e => {
+  if (!compteActuel) { exigerConnexion(); return; }
   e.preventDefault(); cv.setPointerCapture(e.pointerId); initAudio();
   if (SCR.includes(state)) { drag = { id: e.pointerId, sy: e.clientY, y0: scrollY, moved: false, x: e.clientX, y: e.clientY }; return; }
   down(e.clientX, e.clientY, e.pointerId);
@@ -1498,6 +1500,93 @@ if (typeof location !== 'undefined') {
   else if (location.hash === '#admin') setTimeout(admLogin, 300);
 }
 
+const MDP_MIN = 4;
+let compteActuel = null, authUI = null;
+const titreY = () => Math.max(H * 0.1, 100);
+const lireComptes = () => { try { const c = JSON.parse(localStorage.getItem('comptes')); return Array.isArray(c) ? c : []; } catch (e) { return []; } };
+const ecrireComptes = c => { try { localStorage.setItem('comptes', JSON.stringify(c)); return true; } catch (e) { return false; } };
+const trouverCompte = p => lireComptes().find(x => x.pseudo.toLowerCase() === String(p).trim().toLowerCase());
+async function hasher(sel, mdp) {
+  try { if (typeof crypto !== 'undefined' && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sel + ':' + mdp)); return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join(''); } } catch (e) {}
+  let h = 5381; const s = sel + ':' + mdp; for (let i = 0; i < s.length; i++) h = (h * 33) ^ s.charCodeAt(i); return 'f' + (h >>> 0).toString(16);
+}
+function ouvrirSession(c) { compteActuel = c; S.set.name = c.pseudo; try { localStorage.setItem('session', c.pseudo); } catch (e) {} save(); }
+async function inscrire(pseudo, mdp) {
+  pseudo = pseudo.trim();
+  if (!/^[\p{L}\d_ -]{3,14}$/u.test(pseudo)) return { ok: false, msg: 'Pseudo : 3 à 14 caractères (lettres, chiffres, _ - espace)' };
+  if (mdp.length < MDP_MIN) return { ok: false, msg: 'Mot de passe : ' + MDP_MIN + ' caractères minimum' };
+  const c = lireComptes();
+  if (c.some(x => x.pseudo.toLowerCase() === pseudo.toLowerCase())) return { ok: false, msg: 'Ce pseudo existe déjà' };
+  const sel = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const compte = { pseudo, sel, mdp: await hasher(sel, mdp), date: Date.now(), admin: false, banni: false };
+  c.push(compte);
+  if (!ecrireComptes(c)) return { ok: false, msg: 'Sauvegarde impossible (stockage bloqué ou plein)' };
+  ouvrirSession(compte);
+  return { ok: true, msg: 'Compte créé ! Bienvenue ' + pseudo };
+}
+async function connecter(pseudo, mdp) {
+  const c = trouverCompte(pseudo);
+  if (!c || c.mdp !== await hasher(c.sel, mdp)) return { ok: false, msg: 'Pseudo ou mot de passe incorrect' };
+  ouvrirSession(c);
+  return { ok: true, msg: 'Connecté : ' + c.pseudo };
+}
+function restaurerSession() {
+  let p = null; try { p = localStorage.getItem('session'); } catch (e) {}
+  const c = p && trouverCompte(p); if (c) { compteActuel = c; S.set.name = c.pseudo; }
+}
+function deconnecter() {
+  if (!compteActuel) return; compteActuel = null;
+  try { localStorage.removeItem('session'); } catch (e) {} say('Déconnecté'); exigerConnexion();
+}
+function exigerConnexion() { if (!compteActuel && !authUI) ouvrirAuth(lireComptes().length ? 'connexion' : 'inscription', true); }
+function fermerAuth() { if (authUI) authUI.remove(); authUI = null; }
+function ouvrirAuth(mode, oblig) {
+  fermerAuth();
+  const el = (tag, css, txt) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (txt !== undefined) e.textContent = txt; return e; };
+  const ins = mode === 'inscription';
+  const fond = el('div', 'position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(4,4,12,.96);display:flex;z-index:50;font-family:system-ui,sans-serif;overflow:auto;touch-action:pan-y;');
+  const carte = el('div', 'width:min(92vw,360px);margin:auto;background:linear-gradient(#34305c,#18132f);border:1px solid rgba(255,255,255,.2);border-radius:20px;padding:22px;color:#fff;box-sizing:border-box;');
+  if (oblig) {
+    carte.appendChild(el('div', 'font-size:26px;font-weight:800;color:#ffb347;text-align:center;letter-spacing:1px;', 'LAST EMBER'));
+    carte.appendChild(el('div', 'font-size:13px;color:#b9b4d8;text-align:center;margin:4px 0 16px;', 'Connecte-toi ou crée un compte pour jouer'));
+  }
+  carte.appendChild(el('div', 'font-size:22px;font-weight:700;margin-bottom:14px;', ins ? 'Inscription' : 'Connexion'));
+  const champ = (ph, type, ac) => {
+    const i = el('input', 'width:100%;box-sizing:border-box;padding:12px;margin-bottom:10px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.35);color:#fff;font-size:16px;outline:none;user-select:text;-webkit-user-select:text;');
+    i.type = type; i.placeholder = ph; i.autocomplete = ac; i.maxLength = 40;
+    i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') valider(); });
+    carte.appendChild(i); return i;
+  };
+  const pseudo = champ('Pseudo', 'text', 'username'), mdp = champ('Mot de passe', 'password', ins ? 'new-password' : 'current-password');
+  const err = el('div', 'color:#ff8a9a;font-size:13px;min-height:18px;margin-bottom:8px;');
+  const btn = (txt, css) => el('button', 'width:100%;border:0;' + css, txt);
+  const ok = btn(ins ? 'Créer mon compte' : 'Se connecter', 'padding:13px;border-radius:24px;background:linear-gradient(#ffb347,#e8601a);color:#2a1204;font-size:17px;font-weight:700;');
+  const lien = btn(ins ? 'J\'ai déjà un compte' : 'Créer un compte', 'padding:10px;margin-top:8px;background:none;color:#b9b4d8;font-size:14px;text-decoration:underline;');
+  async function valider() {
+    if (ok.disabled) return; ok.disabled = true; err.textContent = '';
+    const r = ins ? await inscrire(pseudo.value, mdp.value) : await connecter(pseudo.value, mdp.value);
+    ok.disabled = false;
+    if (r.ok) { fermerAuth(); say(r.msg); } else err.textContent = r.msg;
+  }
+  ok.addEventListener('click', valider);
+  lien.addEventListener('click', () => ouvrirAuth(ins ? 'connexion' : 'inscription', oblig));
+  [err, ok, lien].forEach(e => carte.appendChild(e));
+  if (!oblig) { const annuler = btn('Annuler', 'padding:8px;background:none;color:#8a86a8;font-size:13px;'); annuler.addEventListener('click', fermerAuth); carte.appendChild(annuler); }
+  fond.appendChild(carte); document.body.appendChild(fond); authUI = fond; pseudo.focus();
+}
+
+const compteBox = () => ({ x: 122, y: 8, w: Math.max(110, W - 122 - 56), h: 50 });
+const compteBtn = () => { const b = compteBox(); return { x: b.x + 8, y: b.y + 25, w: b.w - 16, h: 21 }; };
+function drawCompteBox() {
+  if (!compteActuel) return;
+  const b = compteBox(), r = compteBtn();
+  rr(b.x, b.y, b.w, b.h, 14); ctx.fillStyle = 'rgba(52,44,92,.88)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1.5; ctx.stroke();
+  txt('👤 ' + compteActuel.pseudo, b.x + b.w / 2, b.y + 18, 13, '#ffd36b');
+  rr(r.x, r.y, r.w, r.h, 10); ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.fill(); txt('Déconnexion', r.x + r.w / 2, r.y + 15, 11, '#fff');
+}
+const compteHit = (x, y) => compteActuel && hit(compteBtn(), x, y);
+restaurerSession(); exigerConnexion();
+{ const iv = setInterval(exigerConnexion, 1000); if (iv && iv.unref) iv.unref(); }
 </script>
 </body>
 </html>
